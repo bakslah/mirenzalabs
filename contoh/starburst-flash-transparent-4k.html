@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starburst Flash FX - Transparent 4K</title>
+<style>
+  /* Pratinjau papan catur = CSS halaman, BUKAN piksel canvas. Canvas tetap transparan. */
+  html,body{margin:0;height:100%;overflow:hidden;
+    background:repeating-conic-gradient(#3a3a3a 0% 25%, #2b2b2b 0% 50%) 0 0/64px 64px}
+  body.black{background:#000}
+  canvas{display:block;width:100vw;height:100vh;object-fit:contain}
+  #panel{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;
+    padding:8px;border-radius:14px;background:rgba(40,8,32,.62);backdrop-filter:blur(10px);
+    transition:opacity .4s;font:500 13px system-ui,sans-serif;color:#ffd7f2}
+  #panel.hide{opacity:0;pointer-events:none}
+  button{font:inherit;color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:9px;padding:9px 14px;cursor:pointer}
+  button:hover{background:rgba(255,255,255,.26)}
+  button:focus-visible{outline:2px solid #ff8fd8;outline-offset:2px}
+  #hud{min-width:92px;text-align:center;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="cv" width="3840" height="2160"></canvas>
+<div id="panel">
+  <button id="bPause">Jeda</button>
+  <button id="bReplay">Putar ulang</button>
+  <span id="hud">frame 0</span>
+  <button id="bBg">Latar: Catur</button>
+  <button id="bPng">Unduh frame PNG (bukti alpha)</button>
+</div>
+
+<script>
+/* ===== Pengaturan ===== */
+const W = 3840, H = 2160;
+const DURATION = 2;            // detik — elemen flash itu singkat, bukan loop 10 detik
+const FPS = 30;
+const TOTAL = DURATION * FPS;  // 60 frame
+
+/* ===== Starburst Flash FX — TRANSPARAN (alpha asli) =====
+   Gaya: elemen Flash FX kartun/anime seperti paket stock — bentuk padat,
+   warna flat, tepi tegas. Bukan glow luar angkasa.
+   - Canvas alpha:true, tiap frame clearRect. Yang digambar cuma elemennya.
+   - Garis waktu (60 frame):
+       frame  0-10  ledakan membesar cepat (overshoot)
+       frame 10-34  puncak: duri penuh, berdenyut halus, percikan beterbangan
+       frame 34-60  duri menyusut & elemen memudar sampai kosong
+   - draw(t) deterministik: renderer eksternal panggil window.__drawFrame(n). */
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d', { alpha: true });
+const CX = W / 2, CY = H / 2;
+const R_MAX = 980; // jari-jari duri terpanjang saat puncak
+
+function rng(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rand = rng(562676205);
+const easeOutBack = x => { const c = 1.70158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const clamp01 = x => Math.min(1, Math.max(0, x));
+
+/* Duri utama: panjang selang-seling, sedikit acak deterministik */
+const SPIKES = [];
+const N_SPIKES = 18;
+for (let i = 0; i < N_SPIKES; i++){
+  SPIKES.push({
+    angle: (i / N_SPIKES) * Math.PI * 2 + (rand() - 0.5) * 0.10,
+    len: (i % 2 === 0 ? 1.0 : 0.62) * (0.88 + rand() * 0.24),
+    wid: 0.085 + rand() * 0.035          // setengah lebar sudut duri
+  });
+}
+/* Sinar tipis panjang di belakang duri */
+const RAYS = [];
+for (let i = 0; i < 26; i++){
+  RAYS.push({ angle: rand() * Math.PI * 2, len: 1.25 + rand() * 0.85, wid: 0.016 + rand() * 0.012 });
+}
+/* Percikan: beterbangan keluar lalu memudar */
+const SPARKS = [];
+for (let i = 0; i < 46; i++){
+  SPARKS.push({ angle: rand() * Math.PI * 2, dist: 0.55 + rand() * 1.05,
+                size: 7 + rand() * 20, delay: rand() * 0.16, warm: rand() < 0.3 });
+}
+
+function spikePath(cx, cy, angle, len, wid, rot){
+  const a = angle + rot;
+  const tipX = cx + Math.cos(a) * len, tipY = cy + Math.sin(a) * len;
+  const bx = cx + Math.cos(a) * len * 0.16, by = cy + Math.sin(a) * len * 0.16;
+  const p1x = bx + Math.cos(a + Math.PI / 2) * Math.tan(wid) * len * 0.30;
+  const p1y = by + Math.sin(a + Math.PI / 2) * Math.tan(wid) * len * 0.30;
+  const p2x = bx + Math.cos(a - Math.PI / 2) * Math.tan(wid) * len * 0.30;
+  const p2y = by + Math.sin(a - Math.PI / 2) * Math.tan(wid) * len * 0.30;
+  // sisi agak cekung khas gambar tangan: titik kontrol ditarik ke dalam
+  const m1x = cx + Math.cos(a + wid * 0.9) * len * 0.58, m1y = cy + Math.sin(a + wid * 0.9) * len * 0.58;
+  const m2x = cx + Math.cos(a - wid * 0.9) * len * 0.58, m2y = cy + Math.sin(a - wid * 0.9) * len * 0.58;
+  ctx.beginPath();
+  ctx.moveTo(p1x, p1y);
+  ctx.quadraticCurveTo(m1x, m1y, tipX, tipY);
+  ctx.quadraticCurveTo(m2x, m2y, p2x, p2y);
+  ctx.closePath();
+}
+
+function draw(t){
+  const lt = clamp01(t / DURATION);            // 0..1 sepanjang elemen
+  const grow = easeOutBack(clamp01(lt / 0.17));         // membesar, sedikit overshoot
+  const shrink = 1 - easeOut(clamp01((lt - 0.57) / 0.38)); // menyusut di akhir
+  const fade = 1 - clamp01((lt - 0.72) / 0.28);              // memudar sampai habis
+  const scale = Math.max(0, grow) * (0.35 + 0.65 * shrink);
+  const alphaAll = fade;
+  const rot = (lt * 0.21) - 0.10;                 // putaran pelan -5.7..+6.3 derajat
+  const pulse = 1 + 0.035 * Math.sin(lt * Math.PI * 6) * shrink; // denyut di puncak
+  const R = R_MAX * scale * pulse;
+
+  ctx.clearRect(0, 0, W, H); // jangan pernah dicat background — alpha mati
+  if (alphaAll <= 0 || R <= 2) return;
+  ctx.save();
+  ctx.globalAlpha = alphaAll;
+
+  /* Gelombang cincin kejut */
+  const ringP = easeOut(clamp01(lt / 0.55));
+  if (ringP > 0 && ringP < 1){
+    ctx.strokeStyle = 'rgba(255,120,205,' + (0.55 * (1 - ringP)).toFixed(3) + ')';
+    ctx.lineWidth = 26 * (1 - ringP) + 4;
+    ctx.beginPath(); ctx.arc(CX, CY, 140 + ringP * R_MAX * 1.12, 0, Math.PI * 2); ctx.stroke();
+  }
+
+  /* Sinar tipis (belakang) */
+  ctx.fillStyle = '#ff5fc0';
+  for (const r of RAYS){
+    ctx.save(); ctx.globalAlpha = alphaAll * 0.5;
+    spikePath(CX, CY, r.angle, R * r.len, r.wid, rot * 1.6);
+    ctx.fill(); ctx.restore();
+  }
+
+  /* Duri utama — dua lapis warna flat */
+  ctx.fillStyle = '#f725a7'; // magenta pekat (luar)
+  for (const s of SPIKES){ spikePath(CX, CY, s.angle, R * s.len, s.wid, rot); ctx.fill(); }
+  ctx.fillStyle = '#ff77cd'; // pink terang (dalam, lebih pendek)
+  for (const s of SPIKES){ spikePath(CX, CY, s.angle + 0.03, R * s.len * 0.66, s.wid * 0.92, rot); ctx.fill(); }
+
+  /* Inti: lingkaran putih panas + cincin pink */
+  const coreR = R * 0.30 * (0.9 + 0.1 * shrink);
+  ctx.fillStyle = '#ff9fe0';
+  ctx.beginPath(); ctx.arc(CX, CY, coreR * 1.22, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(CX, CY, coreR, 0, Math.PI * 2); ctx.fill();
+
+  /* Percikan */
+  for (const sp of SPARKS){
+    const p = clamp01((lt - sp.delay) / 0.62);
+    if (p <= 0 || p >= 1) continue;
+    const d = easeOut(p) * R_MAX * sp.dist * (0.45 + 0.55 * shrink + 0.25);
+    const x = CX + Math.cos(sp.angle) * d, y = CY + Math.sin(sp.angle) * d;
+    ctx.fillStyle = sp.warm ? '#ffd166' : '#ff8fd8';
+    ctx.globalAlpha = alphaAll * (1 - p) * 0.95;
+    ctx.beginPath(); ctx.arc(x, y, sp.size * (1 - p * 0.6), 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+/* ===== Antarmuka renderer eksternal ===== */
+window.__SPEC = { width: W, height: H, fps: FPS, duration: DURATION, totalFrames: TOTAL, alpha: true };
+window.__drawFrame = function(frame){ draw((frame % TOTAL) / FPS); };
+window.renderFrame = t => draw(t);
+window.DURATION = DURATION; window.FPS = FPS; window.READY = true;
+
+/* ===== Pemutar pratinjau ===== */
+const params = new URLSearchParams(location.search);
+const capture = params.get('capture') === '1';
+if (capture) document.getElementById('panel').classList.add('hide');
+const hud = document.getElementById('hud');
+let paused = false, startStamp = null, baseTime = 0;
+document.getElementById('bPause').addEventListener('click', function(){
+  paused = !paused; this.textContent = paused ? 'Putar' : 'Jeda';
+});
+document.getElementById('bReplay').addEventListener('click', function(){
+  startStamp = null; baseTime = 0; paused = false;
+  document.getElementById('bPause').textContent = 'Jeda';
+});
+document.getElementById('bBg').addEventListener('click', function(){
+  const blk = document.body.classList.toggle('black');
+  this.textContent = blk ? 'Latar: Hitam' : 'Latar: Catur';
+});
+document.getElementById('bPng').addEventListener('click', function(){
+  const a = document.createElement('a');
+  a.download = 'starburst-frame.png';
+  a.href = cv.toDataURL('image/png');
+  a.click();
+});
+function tick(ts){
+  if (startStamp === null) startStamp = ts;
+  const now = baseTime + (ts - startStamp) / 1000;
+  if (paused){ baseTime = now; startStamp = ts; }
+  const t = now % (DURATION + 0.7); // jeda kosong sebentar sebelum mengulang
+  draw(Math.min(t, DURATION));
+  hud.textContent = 'frame ' + Math.min(TOTAL, Math.floor(t * FPS));
+  requestAnimationFrame(tick);
+}
+if (params.get('t') !== null){ draw(parseFloat(params.get('t')) || 0); }
+else requestAnimationFrame(tick);
+</script>
+</body>
+</html>

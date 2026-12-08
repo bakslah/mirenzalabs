@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smoke / Ink Transition - Transparent 4K</title>
+<style>
+  /* Pratinjau papan catur = CSS halaman, BUKAN piksel canvas. Canvas tetap transparan. */
+  html,body{margin:0;height:100%;overflow:hidden;
+    background:repeating-conic-gradient(#3a3a3a 0% 25%, #2b2b2b 0% 50%) 0 0/64px 64px}
+  body.black{background:#000}
+  canvas{display:block;width:100vw;height:100vh;object-fit:contain}
+  #panel{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;
+    padding:8px;border-radius:14px;background:rgba(30,30,34,.62);backdrop-filter:blur(10px);
+    transition:opacity .4s;font:500 13px system-ui,sans-serif;color:#e8e8e8}
+  #panel.hide{opacity:0;pointer-events:none}
+  button{font:inherit;color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:9px;padding:9px 14px;cursor:pointer}
+  button:hover{background:rgba(255,255,255,.26)}
+  button:focus-visible{outline:2px solid #cfcfcf;outline-offset:2px}
+  #hud{min-width:92px;text-align:center;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="cv" width="3840" height="2160"></canvas>
+<div id="panel">
+  <button id="bPause">Jeda</button>
+  <button id="bReplay">Putar ulang</button>
+  <span id="hud">frame 0</span>
+  <button id="bBg">Latar: Catur</button>
+  <button id="bPng">Unduh frame PNG (bukti alpha)</button>
+</div>
+
+<script>
+/* ===== Pengaturan ===== */
+const W = 3840, H = 2160;
+const DURATION = 3;            // detik — elemen transisi, sekali jalan (bukan loop)
+const FPS = 30;
+const TOTAL = DURATION * FPS;  // 90 frame
+
+/* ===== Smoke / Ink Transition — TRANSPARAN (alpha asli) =====
+   Gaya: elemen Flash FX kartun/anime seperti paket stock — gumpalan asap
+   abu-abu FLAT (3 warna cel: #4a4a4a / #6e6e6e / #8f8f8f), tepi tegas,
+   tanpa blur, tanpa gradien. Yang digambar cuma asapnya; sisanya alpha 0.
+   - Canvas alpha:true, tiap frame clearRect. Tidak ada cat background.
+   - Garis waktu (90 frame):
+       frame  0-38  gumpalan membesar masuk dari keempat tepi ke tengah,
+                    satu-satu bergiliran (delay per gumpalan, deterministik)
+       frame 38-52  terbentuk penuh — frame hampir tertutup, tengah ikut tertutup
+       frame 52-90  gumpalan menyusut & memudar dengan urutan TERBALIK
+                    (yang terakhir masuk, keluar duluan), berakhir kosong total
+   - draw(t) deterministik: renderer eksternal panggil window.__drawFrame(n). */
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d', { alpha: true });
+const CX = W / 2, CY = H / 2;
+
+function rng(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rand = rng(20261209);
+const easeOutBack = x => { const c = 1.40158; return 1 + (c + 1) * Math.pow(x - 1, 3) + c * Math.pow(x - 1, 2); };
+const easeOut = x => 1 - Math.pow(1 - x, 3);
+const easeIn = x => x * x * x;
+const clamp01 = x => Math.min(1, Math.max(0, x));
+
+const SHADES = ['#4a4a4a', '#6e6e6e', '#8f8f8f']; // gelap (belakang) -> terang (depan)
+
+/* ===== Gumpalan asap =====
+   Tiap gumpalan = 1 lingkaran utama + beberapa lingkaran satelit yang
+   tumpang tindih, semuanya satu warna flat — jadinya siluet gembung
+   (blobby) khas asap kartun, tepinya tetap tegas.
+   x, y    : posisi pusat (banyak yang pas di tepi, sebagian badannya
+             keluar frame — memang begitu cara transisi menutup layar)
+   r       : jari-jari lingkaran utama saat terbentuk penuh
+   shade   : indeks warna 0..2 (sekaligus urutan gambar: gelap dulu)
+   drift   : geser pelan ke arah tengah selagi membesar
+   sats    : satelit {dx, dy, r} relatif terhadap pusat & r */
+const PUFFS = [];
+function addPuff(x, y, r, shade){
+  const sats = [];
+  const n = 3 + Math.floor(rand() * 3); // 3-5 satelit
+  for (let i = 0; i < n; i++){
+    const a = rand() * Math.PI * 2, d = r * (0.45 + rand() * 0.40);
+    sats.push({ dx: Math.cos(a) * d, dy: Math.sin(a) * d, r: r * (0.42 + rand() * 0.30) });
+  }
+  const dcx = CX - x, dcy = CY - y, dl = Math.hypot(dcx, dcy) || 1;
+  const driftAmt = 60 + rand() * 130;
+  PUFFS.push({ x, y, r, shade, sats,
+               driftX: dcx / dl * driftAmt, driftY: dcy / dl * driftAmt,
+               entryNorm: 0 });
+}
+
+/* Tepi: ~55 gumpalan keliling frame (atas 17, bawah 17, kiri 10, kanan 11) */
+for (let i = 0; i < 17; i++)
+  addPuff((i + 0.5) / 17 * W + (rand() - 0.5) * 130, (rand() - 0.5) * 90, 265 + rand() * 255, Math.floor(rand() * 3));
+for (let i = 0; i < 17; i++)
+  addPuff((i + 0.5) / 17 * W + (rand() - 0.5) * 130, H + (rand() - 0.5) * 90, 265 + rand() * 255, Math.floor(rand() * 3));
+for (let i = 0; i < 10; i++)
+  addPuff((rand() - 0.5) * 90, (i + 0.5) / 10 * H + (rand() - 0.5) * 130, 265 + rand() * 255, Math.floor(rand() * 3));
+for (let i = 0; i < 11; i++)
+  addPuff(W + (rand() - 0.5) * 90, (i + 0.5) / 11 * H + (rand() - 0.5) * 130, 265 + rand() * 255, Math.floor(rand() * 3));
+
+/* Cincin dalam kedua: 16 gumpalan mengelilingi tengah, masuk sedikit lebih lambat */
+for (let i = 0; i < 16; i++){
+  const a = (i / 16) * Math.PI * 2 + (rand() - 0.5) * 0.22;
+  addPuff(CX + Math.cos(a) * (1080 + rand() * 220), CY + Math.sin(a) * (600 + rand() * 130),
+          360 + rand() * 210, Math.floor(rand() * 3));
+}
+/* Gugus tengah: 4 gumpalan penutup terakhir, biar pusat frame ikut tertutup */
+for (let i = 0; i < 4; i++)
+  addPuff(CX + (rand() - 0.5) * 720, CY + (rand() - 0.5) * 430, 430 + rand() * 190, Math.floor(rand() * 3));
+
+/* Urutan masuk: permutasi deterministik. Gumpalan tepi dapat giliran awal,
+   cincin dalam & gugus tengah belakangan — urutan keluarnya dibalik. */
+{
+  const idx = PUFFS.map((_, i) => i);
+  for (let i = idx.length - 1; i > 0; i--){ const j = Math.floor(rand() * (i + 1)); const tmp = idx[i]; idx[i] = idx[j]; idx[j] = tmp; }
+  const rank = new Array(PUFFS.length);
+  idx.forEach((puffIdx, r) => { rank[puffIdx] = r / (PUFFS.length - 1); }); // 0 = masuk duluan
+  // geser cincin dalam + tengah ke separuh akhir antrean
+  PUFFS.forEach((p, i) => { p.entryNorm = i < 55 ? rank[i] * 0.55 : 0.45 + rank[i] * 0.55; });
+}
+/* Urutan gambar: warna gelap digambar dulu (di belakang), terang di depan */
+PUFFS.sort((a, b) => a.shade - b.shade);
+
+/* Fase per gumpalan, dihitung dari nomor frame — murni fungsi waktu */
+const ENTRY_SPREAD = 20, ENTRY_DUR = 18;   // masuk: mulai frame 0..20, membesar 18 frame -> penuh sebelum frame 38
+const EXIT_FROM = 52, EXIT_SPREAD = 20, EXIT_DUR = 18; // keluar: mulai frame 52..72 (urutan terbalik), menyusut 18 frame -> kosong di frame 90
+function puffState(p, frame){
+  const eS = p.entryNorm * ENTRY_SPREAD;
+  const entryP = clamp01((frame - eS) / ENTRY_DUR);
+  const xS = EXIT_FROM + (1 - p.entryNorm) * EXIT_SPREAD;
+  const exitP = clamp01((frame - xS) / EXIT_DUR);
+  const scaleIn = entryP <= 0 ? 0 : Math.max(0, easeOutBack(entryP));
+  const scaleOut = 1 - easeIn(exitP);
+  const scale = scaleIn * scaleOut;
+  const fade = 1 - clamp01((exitP - 0.55) / 0.45); // memudar di paruh akhir penyusutan
+  const driftP = easeOut(entryP);                  // posisi mengambang masuk, diam setelahnya
+  return { scale, alpha: fade, x: p.x + p.driftX * driftP, y: p.y + p.driftY * driftP };
+}
+
+function draw(t){
+  const frame = clamp01(t / DURATION) * TOTAL; // posisi frame (bisa pecahan dari pratinjau)
+  ctx.clearRect(0, 0, W, H); // jangan pernah dicat background — alpha mati
+  for (const p of PUFFS){
+    const st = puffState(p, frame);
+    if (st.scale <= 0.01 || st.alpha <= 0) continue;
+    ctx.globalAlpha = st.alpha;
+    ctx.fillStyle = SHADES[p.shade];
+    const R = p.r * st.scale;
+    ctx.beginPath(); ctx.arc(st.x, st.y, R, 0, Math.PI * 2); ctx.fill();
+    for (const s of p.sats){
+      ctx.beginPath();
+      ctx.arc(st.x + s.dx * st.scale, st.y + s.dy * st.scale, s.r * st.scale, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ===== Antarmuka renderer eksternal ===== */
+window.__SPEC = { width: W, height: H, fps: FPS, duration: DURATION, totalFrames: TOTAL, alpha: true };
+window.__drawFrame = function(frame){ draw((frame % TOTAL) / FPS); };
+window.renderFrame = t => draw(t);
+window.DURATION = DURATION; window.FPS = FPS; window.READY = true;
+
+/* ===== Pemutar pratinjau ===== */
+const params = new URLSearchParams(location.search);
+const capture = params.get('capture') === '1';
+if (capture) document.getElementById('panel').classList.add('hide');
+const hud = document.getElementById('hud');
+let paused = false, startStamp = null, baseTime = 0;
+document.getElementById('bPause').addEventListener('click', function(){
+  paused = !paused; this.textContent = paused ? 'Putar' : 'Jeda';
+});
+document.getElementById('bReplay').addEventListener('click', function(){
+  startStamp = null; baseTime = 0; paused = false;
+  document.getElementById('bPause').textContent = 'Jeda';
+});
+document.getElementById('bBg').addEventListener('click', function(){
+  const blk = document.body.classList.toggle('black');
+  this.textContent = blk ? 'Latar: Hitam' : 'Latar: Catur';
+});
+document.getElementById('bPng').addEventListener('click', function(){
+  const a = document.createElement('a');
+  a.download = 'smoke-transition-frame.png';
+  a.href = cv.toDataURL('image/png');
+  a.click();
+});
+function tick(ts){
+  if (startStamp === null) startStamp = ts;
+  const now = baseTime + (ts - startStamp) / 1000;
+  if (paused){ baseTime = now; startStamp = ts; }
+  const t = now % (DURATION + 0.7); // jeda kosong sebentar sebelum mengulang
+  draw(Math.min(t, DURATION));
+  hud.textContent = 'frame ' + Math.min(TOTAL, Math.floor(t * FPS));
+  requestAnimationFrame(tick);
+}
+if (params.get('t') !== null){ draw(parseFloat(params.get('t')) || 0); }
+else requestAnimationFrame(tick);
+</script>
+</body>
+</html>

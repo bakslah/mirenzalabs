@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speed Streaks Flash FX - Transparent 4K</title>
+<style>
+  /* Pratinjau papan catur = CSS halaman, BUKAN piksel canvas. Canvas tetap transparan. */
+  html,body{margin:0;height:100%;overflow:hidden;
+    background:repeating-conic-gradient(#3a3a3a 0% 25%, #2b2b2b 0% 50%) 0 0/64px 64px}
+  body.black{background:#000}
+  canvas{display:block;width:100vw;height:100vh;object-fit:contain}
+  #panel{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px;align-items:center;
+    padding:8px;border-radius:14px;background:rgba(42,6,6,.62);backdrop-filter:blur(10px);
+    transition:opacity .4s;font:500 13px system-ui,sans-serif;color:#ffd9d9}
+  #panel.hide{opacity:0;pointer-events:none}
+  button{font:inherit;color:#fff;background:rgba(255,255,255,.14);border:0;border-radius:9px;padding:9px 14px;cursor:pointer}
+  button:hover{background:rgba(255,255,255,.26)}
+  button:focus-visible{outline:2px solid #ff6b6b;outline-offset:2px}
+  #hud{min-width:92px;text-align:center;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<canvas id="cv" width="3840" height="2160"></canvas>
+<div id="panel">
+  <button id="bPause">Jeda</button>
+  <button id="bReplay">Putar ulang</button>
+  <span id="hud">frame 0</span>
+  <button id="bBg">Latar: Catur</button>
+  <button id="bPng">Unduh frame PNG (bukti alpha)</button>
+</div>
+
+<script>
+/* ===== Pengaturan ===== */
+const W = 3840, H = 2160;
+const DURATION = 3;            // detik — loop mulus (seamless)
+const FPS = 30;
+const TOTAL = DURATION * FPS;  // 90 frame
+
+/* ===== Speed Streaks Flash FX — TRANSPARAN (alpha asli) =====
+   Gaya: elemen Flash FX kartun/anime seperti paket stock — garis kecepatan
+   merah memanjang seperti komet/tetesan, beterbangan horizontal cepat di
+   atas background kosong. Bentuk padat, warna flat, tepi tegas.
+   - Canvas alpha:true, tiap frame clearRect. Yang digambar cuma elemennya.
+   - SEAMLESS LOOP: tiap garis menempuh k lintasan PENUH (k = 1, 2, atau 3,
+     bilangan bulat) selama 3 detik, jadi frame 90 identik dengan frame 0.
+   - draw(t) murni fungsi dari t (tanpa state menumpuk): renderer eksternal
+     panggil window.__drawFrame(n). */
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d', { alpha: true });
+
+function rng(seed){
+  let a = seed >>> 0;
+  return function(){
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+const rand = rng(562676207);
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const fract = x => x - Math.floor(x);
+
+/* Jalur lintasan: kepala garis bergerak sejauh SPAN piksel per 1 lintasan.
+   Kepala mulai di luar frame kiri (-MARGIN) dan selesai di luar frame
+   kanan (W + MARGIN), jadi wrap-nya tidak pernah kelihatan. */
+const MARGIN = 1000;
+const SPAN = W + MARGIN * 2;   // 5840 piksel per lintasan penuh
+
+/* Pita-pita y tempat garis berkumpul (sisanya menyebar acak) */
+const BANDS = [300, 760, 1180, 1560, 1920];
+
+/* Garis kecepatan: ~38 garis, deterministik */
+const STREAKS = [];
+const N_STREAKS = 38;
+for (let i = 0; i < N_STREAKS; i++){
+  let y;
+  if (rand() < 0.62){ // berkumpul di pita
+    const band = BANDS[Math.floor(rand() * BANDS.length)];
+    y = band + (rand() - 0.5) * 300;
+  } else {            // menyebar bebas
+    y = 130 + rand() * (H - 260);
+  }
+  STREAKS.push({
+    y: Math.min(H - 90, Math.max(90, y)),
+    phase: rand(),                              // posisi awal di siklusnya (0..1)
+    cycles: 1 + Math.floor(rand() * 3),         // 1..3 lintasan penuh per loop (bulat = seamless)
+    dir: rand() < 0.78 ? 1 : -1,                // mayoritas kiri->kanan, sebagian kanan->kiri
+    len: 200 + rand() * 700,                    // panjang 200..900 piksel
+    thick: 10 + rand() * 24,                    // ketebalan 10..34 piksel
+    dots: Math.floor(rand() * 4)                // 0..3 titik merah kecil di belakang ekor
+  });
+}
+
+/* Gambar satu garis komet: kepala bulat tumpul di depan, ekor meruncing ke belakang.
+   dir = 1: kepala di kanan (terbang ke kanan). dir = -1: cerminnya.
+   (hx, y) = posisi kepala. Semua koordinat dihitung dari hx, jadi murni fungsi t. */
+function streakPath(hx, y, len, thick, dir){
+  const r = thick / 2;
+  const tailX = hx - dir * len;                 // ujung ekor
+  const headCx = hx - dir * r;                  // pusat lingkaran kepala
+  ctx.beginPath();
+  ctx.moveTo(tailX, y);
+  // tepi pertama: dari ujung ekor melengkung ke titik awal busur kepala
+  ctx.quadraticCurveTo(hx - dir * len * 0.45, y - dir * r * 0.92, headCx, y - dir * r);
+  // kepala bulat (busur di sisi arah terbang)
+  ctx.arc(headCx, y, r, dir > 0 ? -Math.PI / 2 : Math.PI / 2, dir > 0 ? Math.PI / 2 : Math.PI * 1.5, false);
+  // tepi kedua: dari titik akhir busur kembali ke ujung ekor
+  ctx.quadraticCurveTo(hx - dir * len * 0.45, y + dir * r * 0.92, tailX, y);
+  ctx.closePath();
+}
+
+function draw(t){
+  const lt = (((t % DURATION) + DURATION) % DURATION) / DURATION; // 0..1 posisi di loop
+
+  ctx.clearRect(0, 0, W, H); // jangan pernah dicat background — alpha mati
+
+  for (const s of STREAKS){
+    // kemajuan lintasan garis ini; fract + cycles bulat = posisi frame 0 == frame 90
+    const u = fract(s.phase + lt * s.cycles);
+    let hx;
+    if (s.dir > 0) hx = -MARGIN + u * SPAN + s.len;        // kepala: -MARGIN+len .. W+MARGIN+len
+    else           hx =  W + MARGIN - u * SPAN - s.len;    // cermin untuk arah sebaliknya
+    // lewati yang seluruhnya di luar frame (hemat gambar, hasil sama);
+    // rentang dihitung dua arah + ruang buat titik-titik di belakang ekor
+    const tailX = hx - s.dir * s.len;
+    if (Math.max(hx, tailX) + 420 < 0 || Math.min(hx, tailX) - 420 > W) continue;
+
+    /* Lapisan luar: ekor merah gelap (bentuk penuh) */
+    ctx.fillStyle = '#b30d1e';
+    streakPath(hx, s.y, s.len, s.thick, s.dir);
+    ctx.fill();
+
+    /* Lapisan dalam: inti merah terang, lebih pendek & tipis, rapat ke kepala */
+    ctx.fillStyle = '#ff2222';
+    streakPath(hx, s.y, s.len * 0.72, s.thick * 0.58, s.dir);
+    ctx.fill();
+
+    /* Kepala putih panas: elips kecil persis di ujung depan */
+    const r = s.thick / 2;
+    const headCx = hx - s.dir * r;
+    ctx.fillStyle = '#ffe9e9';
+    ctx.beginPath();
+    ctx.ellipse(headCx, s.y, r * 0.52, r * 0.42, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.ellipse(headCx, s.y, r * 0.28, r * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    /* Titik-titik merah kecil membuntuti di belakang ekor */
+    for (let k = 0; k < s.dots; k++){
+      const dx = hx - s.dir * (s.len + 90 + k * 110);
+      if (dx < -40 || dx > W + 40) continue;
+      ctx.fillStyle = k % 2 === 0 ? '#ff2222' : '#b30d1e';
+      ctx.beginPath();
+      ctx.arc(dx, s.y, Math.max(3, r * 0.34 * (1 - k * 0.18)), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+/* ===== Antarmuka renderer eksternal ===== */
+window.__SPEC = { width: W, height: H, fps: FPS, duration: DURATION, totalFrames: TOTAL, alpha: true };
+window.__drawFrame = function(frame){ draw((frame % TOTAL) / FPS); };
+window.renderFrame = t => draw(t);
+window.DURATION = DURATION; window.FPS = FPS; window.READY = true;
+
+/* ===== Pemutar pratinjau ===== */
+const params = new URLSearchParams(location.search);
+const capture = params.get('capture') === '1';
+if (capture) document.getElementById('panel').classList.add('hide');
+const hud = document.getElementById('hud');
+let paused = false, startStamp = null, baseTime = 0;
+document.getElementById('bPause').addEventListener('click', function(){
+  paused = !paused; this.textContent = paused ? 'Putar' : 'Jeda';
+});
+document.getElementById('bReplay').addEventListener('click', function(){
+  startStamp = null; baseTime = 0; paused = false;
+  document.getElementById('bPause').textContent = 'Jeda';
+});
+document.getElementById('bBg').addEventListener('click', function(){
+  const blk = document.body.classList.toggle('black');
+  this.textContent = blk ? 'Latar: Hitam' : 'Latar: Catur';
+});
+document.getElementById('bPng').addEventListener('click', function(){
+  const a = document.createElement('a');
+  a.download = 'speed-streaks-frame.png';
+  a.href = cv.toDataURL('image/png');
+  a.click();
+});
+function tick(ts){
+  if (startStamp === null) startStamp = ts;
+  const now = baseTime + (ts - startStamp) / 1000;
+  if (paused){ baseTime = now; startStamp = ts; }
+  const t = now % DURATION; // loop mulus tanpa jeda — frame terakhir nyambung ke frame 0
+  draw(t);
+  hud.textContent = 'frame ' + Math.floor(t * FPS);
+  requestAnimationFrame(tick);
+}
+if (params.get('t') !== null){ draw(parseFloat(params.get('t')) || 0); }
+else requestAnimationFrame(tick);
+</script>
+</body>
+</html>
