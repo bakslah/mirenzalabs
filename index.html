@@ -1,0 +1,888 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MirenzaLabs Web — HTML → Video Transparan</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0d10;
+      --panel: #171a20;
+      --panel-2: #20242d;
+      --line: #303642;
+      --text: #f4f5f7;
+      --muted: #a8afba;
+      --pink: #f725a7;
+      --pink-dark: #c90f83;
+      --orange: #ff9f43;
+      --green: #38d977;
+      --red: #ff5f6d;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      background: radial-gradient(circle at 20% -10%, #2b1224 0, transparent 34rem), var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    button, input, select { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled, input:disabled, select:disabled { cursor: not-allowed; opacity: .48; }
+    .shell { width: min(1460px, 100%); margin: 0 auto; padding: 26px; }
+    header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 8px 2px 22px; }
+    .brand { font-size: clamp(1.7rem, 4vw, 2.6rem); font-weight: 900; letter-spacing: -.04em; }
+    .brand span { color: var(--pink); }
+    .version { background: var(--pink); color: white; border-radius: 999px; padding: 4px 11px; font-weight: 800; font-size: .85rem; }
+    .tagline { font-size: 1.05rem; color: #d5d9df; }
+    .ffmpeg-status { margin-left: auto; color: var(--muted); border: 1px solid var(--line); background: #12151a; padding: 9px 13px; border-radius: 999px; max-width: 560px; }
+    .ffmpeg-status strong { color: var(--orange); }
+    .ffmpeg-status.ready strong { color: var(--green); }
+    .ffmpeg-status.bad strong { color: var(--red); }
+    main { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(320px, .9fr); gap: 22px; align-items: start; }
+    .card { background: linear-gradient(180deg, rgba(255,255,255,.025), transparent), var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 19px; }
+    .card + .card { margin-top: 18px; }
+    .card h2 { margin: 0 0 14px; color: var(--orange); font-size: .82rem; letter-spacing: .13em; text-transform: uppercase; }
+    .stage { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; min-height: 300px; aspect-ratio: 16 / 9; display: grid; place-items: center; }
+    .stage[data-bg="checker"] { background: repeating-conic-gradient(#3a3f47 0% 25%, #292d34 0% 50%) 0 0 / 42px 42px; }
+    .stage[data-bg="black"] { background: #000; }
+    .stage[data-bg="white"] { background: #fff; }
+    #previewCanvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .empty-preview { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 30px; color: #e7e9ed; background: rgba(0,0,0,.18); }
+    .empty-preview strong { display: block; font-size: 1.35rem; margin-bottom: 8px; }
+    .resolution-badge { position: absolute; top: 12px; right: 12px; z-index: 2; background: rgba(0,0,0,.72); color: white; padding: 6px 10px; border-radius: 8px; font-weight: 800; font-size: .85rem; }
+    .controls { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 14px; background: #12151a; border: 1px solid var(--line); border-radius: 13px; padding: 11px; }
+    .play-button { width: 43px; height: 43px; border: 0; border-radius: 50%; background: var(--pink); color: #fff; font-size: 1rem; font-weight: 900; }
+    .frame-label { color: var(--muted); font-weight: 650; margin-right: auto; }
+    .segmented { display: inline-flex; gap: 7px; }
+    .segmented button { border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); border-radius: 9px; padding: 8px 12px; font-weight: 750; }
+    .segmented button.active { border-color: var(--pink); color: white; background: #382233; }
+    .drop-zone { border: 1.5px dashed #596273; border-radius: 13px; padding: 16px; background: #12151a; transition: border-color .15s, background .15s; }
+    .drop-zone.dragging { border-color: var(--pink); background: #2a1723; }
+    .file-button { display: inline-flex; align-items: center; justify-content: center; width: 100%; border: 0; border-radius: 11px; background: var(--panel-2); color: white; padding: 13px 15px; font-weight: 850; }
+    .file-name { margin-top: 12px; font-weight: 800; overflow-wrap: anywhere; }
+    .spec { color: var(--muted); line-height: 1.6; margin-top: 7px; }
+    .spec strong { color: var(--text); }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; color: var(--muted); font-size: .9rem; font-weight: 700; margin-bottom: 6px; }
+    .field select, .field input[type="number"] { width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2); color: white; padding: 11px 12px; }
+    .field small { display: block; color: #7f8794; margin-top: 5px; line-height: 1.45; }
+    .check { display: flex; gap: 10px; align-items: flex-start; background: #12151a; border: 1px solid var(--line); border-radius: 11px; padding: 12px; }
+    .check input { width: 19px; height: 19px; accent-color: var(--pink); flex: 0 0 auto; }
+    .check span { line-height: 1.45; }
+    .check small { display: block; color: var(--muted); }
+    .render-button { width: 100%; border: 0; border-radius: 13px; padding: 16px; background: var(--pink); color: white; font-size: 1.25rem; font-weight: 950; letter-spacing: .06em; box-shadow: 0 10px 30px rgba(247,37,167,.22); }
+    .render-button:not(:disabled):hover { background: var(--pink-dark); }
+    .cancel-button { width: 100%; margin-top: 10px; border: 1px solid #70404a; border-radius: 11px; padding: 11px; background: #2a171c; color: #ffb3ba; font-weight: 850; }
+    .progress-wrap { margin-top: 16px; }
+    .progress-track { height: 13px; overflow: hidden; background: #292e37; border-radius: 999px; }
+    .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--orange), var(--pink)); transition: width .18s ease; }
+    .progress-text { color: var(--muted); margin-top: 8px; min-height: 1.4em; line-height: 1.5; }
+    .alert { display: none; border-radius: 12px; padding: 13px 14px; line-height: 1.55; margin-bottom: 16px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .alert.error { display: block; background: #35181d; border: 1px solid #7c303d; color: #ffd7db; }
+    .alert.info { display: block; background: #14251b; border: 1px solid #285c3a; color: #d9ffe5; }
+    .result-row { display: flex; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); }
+    .result-row:first-of-type { border-top: 0; }
+    .result-icon { font-size: 1.55rem; }
+    .result-meta { min-width: 0; }
+    .result-name { font-weight: 850; overflow-wrap: anywhere; }
+    .result-size { color: var(--muted); font-size: .92rem; margin-top: 2px; }
+    .download { margin-left: auto; flex: 0 0 auto; text-decoration: none; color: #8bf0ae; border: 1px solid #327747; background: #16251b; padding: 8px 12px; border-radius: 9px; font-weight: 850; }
+    .hidden-frame { position: fixed; left: -10000px; top: 0; width: 160px; height: 90px; border: 0; visibility: hidden; }
+    footer { color: #858d99; text-align: center; line-height: 1.6; padding: 26px 10px 4px; }
+    @media (max-width: 900px) {
+      .shell { padding: 17px; }
+      main { grid-template-columns: 1fr; }
+      .ffmpeg-status { margin-left: 0; }
+      .stage { min-height: 220px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header>
+      <div class="brand">MIRENZA<span>LABS</span></div>
+      <span class="version">WEB v1</span>
+      <div class="tagline">HTML → Video Transparan</div>
+      <div id="ffmpegStatus" class="ffmpeg-status"><strong>● Memuat</strong> — menyiapkan ffmpeg.wasm lokal…</div>
+    </header>
+
+    <div id="message" class="alert" role="alert" aria-live="polite"></div>
+
+    <main>
+      <section>
+        <div class="stage" id="stage" data-bg="checker">
+          <canvas id="previewCanvas" width="960" height="540"></canvas>
+          <div class="empty-preview" id="emptyPreview">
+            <div>
+              <strong>Belum ada animasi</strong>
+              <span>Pilih file HTML atau contoh bawaan dari panel kanan untuk melihat pratinjau.</span>
+            </div>
+          </div>
+          <div class="resolution-badge" id="resolutionBadge" hidden>ALPHA</div>
+        </div>
+        <div class="controls">
+          <button class="play-button" id="playBtn" type="button" disabled aria-label="Putar atau jeda pratinjau">▶</button>
+          <div class="frame-label" id="frameLabel">Frame 0 / 0</div>
+          <div class="segmented" aria-label="Latar pratinjau">
+            <button type="button" class="bg-btn active" data-bg="checker">Catur</button>
+            <button type="button" class="bg-btn" data-bg="black">Hitam</button>
+            <button type="button" class="bg-btn" data-bg="white">Putih</button>
+          </div>
+        </div>
+        <footer>Semua proses berjalan di browser ini. Tidak ada server render, tidak ada unggahan file sumber, dan tidak ada proses install.</footer>
+      </section>
+
+      <aside>
+        <section class="card">
+          <h2>File Sumber</h2>
+          <div class="drop-zone" id="dropZone">
+            <label class="file-button" for="fileInput">Pilih file HTML animasi</label>
+            <input id="fileInput" type="file" accept=".html,.htm,text/html" hidden>
+            <div class="field" style="margin-top:14px;margin-bottom:0">
+              <label for="exampleSelect">Atau coba file contoh bawaan</label>
+              <select id="exampleSelect">
+                <option value="">— Pilih contoh —</option>
+                <option value="brush-swoosh-transparent-4k.html">Brush Swoosh — 4K, 2 detik</option>
+                <option value="smoke-transition-transparent-4k.html">Smoke Transition — 4K, 3 detik</option>
+                <option value="speed-streaks-transparent-4k.html">Speed Streaks — 4K, 3 detik</option>
+                <option value="starburst-flash-transparent-4k.html">Starburst Flash — 4K, 2 detik</option>
+              </select>
+            </div>
+            <div class="file-name" id="sourceName">Belum ada file dipilih</div>
+            <div class="spec" id="specBox">File harus memiliki canvas dan kontrak <strong>__drawFrame</strong> + <strong>__SPEC</strong>.</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Pengaturan Output</h2>
+          <div class="field">
+            <label for="codecSelect">Codec video transparan</label>
+            <select id="codecSelect" disabled>
+              <option value="qtrle">QuickTime Animation (RLE) — lossless</option>
+              <option value="prores">ProRes 4444 — untuk editor/stock</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fpsSelect">FPS output</label>
+            <select id="fpsSelect" disabled>
+              <option value="24">24 FPS</option>
+              <option value="25">25 FPS</option>
+              <option value="30" selected>30 FPS</option>
+              <option value="60">60 FPS</option>
+            </select>
+            <small>Frame sumber akan diambil ulang mengikuti FPS output.</small>
+          </div>
+          <div class="field">
+            <label for="durationInput">Durasi output (detik)</label>
+            <input id="durationInput" type="number" min="0.1" step="0.1" value="2" disabled>
+            <small id="durationHelp">Boleh diperpendek dari durasi asli file.</small>
+          </div>
+          <div class="field">
+            <label for="resolutionSelect">Resolusi output</label>
+            <select id="resolutionSelect" disabled>
+              <option value="0.5">FHD 1080p</option>
+              <option value="0.6666666666666666">2K 1440p</option>
+              <option value="1" selected>4K (Asli)</option>
+            </select>
+          </div>
+          <label class="check">
+            <input id="previewCheck" type="checkbox" checked disabled>
+            <span>Sekalian buat MP4 preview<small>Video H.264 di atas latar hitam agar mudah ditonton di HP dan komputer.</small></span>
+          </label>
+        </section>
+
+        <section class="card">
+          <button class="render-button" id="renderBtn" type="button" disabled>▶&nbsp; RENDER</button>
+          <button class="cancel-button" id="cancelBtn" type="button" hidden>Batalkan pengambilan frame</button>
+          <div class="progress-wrap" id="progressWrap" hidden>
+            <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+            <div class="progress-text" id="progressText">Menunggu…</div>
+          </div>
+        </section>
+
+        <section class="card" id="resultsCard" hidden>
+          <h2>Hasil Terakhir</h2>
+          <div id="resultList"></div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <iframe id="sourceFrame" class="hidden-frame" title="Sumber animasi tersembunyi"></iframe>
+
+  <script src="./vendor/ffmpeg-0.11/ffmpeg.min.js"></script>
+  <script>
+    'use strict';
+    // Semua URL aset dibuat relatif terhadap URL halaman. Ini wajib untuk
+    // GitHub Pages project site yang tinggal di subpath /<repo>/.
+    const assetUrl = (relativePath) => new URL(relativePath, window.location.href).href;
+
+    const $ = (id) => document.getElementById(id);
+    const els = {
+      ffmpegStatus: $('ffmpegStatus'),
+      message: $('message'),
+      fileInput: $('fileInput'),
+      exampleSelect: $('exampleSelect'),
+      dropZone: $('dropZone'),
+      sourceName: $('sourceName'),
+      specBox: $('specBox'),
+      frame: $('sourceFrame'),
+      stage: $('stage'),
+      emptyPreview: $('emptyPreview'),
+      resolutionBadge: $('resolutionBadge'),
+      previewCanvas: $('previewCanvas'),
+      playBtn: $('playBtn'),
+      frameLabel: $('frameLabel'),
+      codec: $('codecSelect'),
+      fps: $('fpsSelect'),
+      duration: $('durationInput'),
+      durationHelp: $('durationHelp'),
+      resolution: $('resolutionSelect'),
+      previewCheck: $('previewCheck'),
+      renderBtn: $('renderBtn'),
+      cancelBtn: $('cancelBtn'),
+      progressWrap: $('progressWrap'),
+      progressBar: $('progressBar'),
+      progressText: $('progressText'),
+      resultsCard: $('resultsCard'),
+      resultList: $('resultList')
+    };
+
+    const state = {
+      fileName: '',
+      baseName: 'mirenzalabs-output',
+      spec: null,
+      sourceCanvas: null,
+      sourceObjectUrl: null,
+      currentFrame: 0,
+      playing: false,
+      playTimer: null,
+      rendering: false,
+      encodePhase: false,
+      cancelRequested: false,
+      frameData: [],
+      ffmpegLoaded: false,
+      ffmpegLoadError: null,
+      encoders: null,
+      lastFrameCount: 0,
+      outputs: [],
+      lastRenderMs: null,
+      lastEncodeMs: null,
+      lastSettings: null
+    };
+
+    const ffmpegLogs = [];
+    let progressHandler = null;
+
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    function formatBytes(bytes) {
+      if (!Number.isFinite(bytes)) return '-';
+      if (bytes < 1000) return `${bytes} B`;
+      const units = ['KB', 'MB', 'GB'];
+      let value = bytes / 1000;
+      let unit = units[0];
+      for (let i = 1; i < units.length && value >= 1000; i++) {
+        value /= 1000;
+        unit = units[i];
+      }
+      return `${value >= 100 ? value.toFixed(0) : value.toFixed(2).replace('.', ',')} ${unit}`;
+    }
+
+    function showMessage(text, type = 'info') {
+      els.message.textContent = text;
+      els.message.className = `alert ${type}`;
+    }
+
+    function clearMessage() {
+      els.message.textContent = '';
+      els.message.className = 'alert';
+    }
+
+    function setFfmpegStatus(html, mode = '') {
+      els.ffmpegStatus.innerHTML = html;
+      els.ffmpegStatus.className = `ffmpeg-status ${mode}`.trim();
+    }
+
+    function rememberLog(message) {
+      ffmpegLogs.push(String(message));
+      if (ffmpegLogs.length > 5000) ffmpegLogs.splice(0, ffmpegLogs.length - 5000);
+    }
+
+    function recentFfmpegLog() {
+      return ffmpegLogs.slice(-14).join('\n').trim();
+    }
+
+    async function initFfmpeg() {
+      if (!window.FFmpeg || typeof window.FFmpeg.createFFmpeg !== 'function') {
+        state.ffmpegLoadError = new Error('Library ffmpeg.wasm lokal tidak terbaca. Pastikan folder vendor ikut terunggah utuh.');
+        setFfmpegStatus('<strong>● Gagal</strong> — library ffmpeg.wasm tidak terbaca', 'bad');
+        showMessage(state.ffmpegLoadError.message, 'error');
+        return;
+      }
+
+      try {
+        // PENTING: @ffmpeg/ffmpeg 0.11 hanya bisa menjalankan run() SATU kali
+        // per instance. Karena itu instance ini khusus untuk pemeriksaan
+        // encoder, lalu dimatikan. Setiap encode nanti memakai instance baru.
+        const checker = window.FFmpeg.createFFmpeg({
+          log: false,
+          mainName: 'main',
+          corePath: assetUrl('./vendor/ffmpeg-core-st-0.11/ffmpeg-core.js')
+        });
+        checker.setLogger(({ message }) => rememberLog(message));
+
+        setFfmpegStatus('<strong>● Memuat</strong> — mengunduh core WebAssembly dari paket lokal…');
+        await checker.load();
+        state.ffmpegLoaded = true;
+        setFfmpegStatus('<strong>● Siap</strong> — ffmpeg.wasm single-thread aktif');
+        state.encoders = await verifyEncoders(checker);
+        try { checker.exit(); } catch (_) { /* abaikan */ }
+        const missing = [];
+        if (!state.encoders.qtrle) missing.push('qtrle');
+        if (!state.encoders.proresKs) missing.push('prores_ks');
+        if (!state.encoders.libx264 && !state.encoders.mpeg4) missing.push('encoder MP4');
+        if (missing.length) {
+          setFfmpegStatus(`<strong>● Perhatian</strong> — encoder tidak lengkap: ${missing.join(', ')}`, 'bad');
+          showMessage(`ffmpeg.wasm berhasil dimuat, tetapi encoder berikut tidak ditemukan: ${missing.join(', ')}. Render dengan codec terkait akan gagal.`, 'error');
+        } else {
+          setFfmpegStatus('<strong>● Siap</strong> — ffmpeg.wasm single-thread • qtrle • ProRes 4444 • H.264', 'ready');
+        }
+        updateAvailability();
+      } catch (error) {
+        state.ffmpegLoaded = false;
+        state.ffmpegLoadError = error;
+        setFfmpegStatus('<strong>● Gagal</strong> — ffmpeg.wasm tidak bisa dimulai', 'bad');
+        const fileHint = window.location.protocol === 'file:'
+          ? '\n\nKamu sedang membuka lewat file://. Sebagian browser memblokir WebAssembly dari file lokal. Buka lewat GitHub Pages, hosting statis, atau server lokal (misalnya npx serve .).'
+          : '';
+        showMessage(`ffmpeg.wasm gagal dimuat: ${error.message || error}${fileHint}`, 'error');
+      }
+    }
+
+    async function verifyEncoders(instance) {
+      const start = ffmpegLogs.length;
+      await instance.run('-hide_banner', '-encoders');
+      const text = ffmpegLogs.slice(start).join('\n');
+      return {
+        qtrle: /\bqtrle\b/.test(text),
+        proresKs: /\bprores_ks\b/.test(text),
+        libx264: /\blibx264\b/.test(text),
+        mpeg4: /(^|\s)mpeg4\s/.test(text),
+        raw: text
+      };
+    }
+
+    function setSettingsEnabled(enabled) {
+      for (const el of [els.codec, els.fps, els.duration, els.resolution, els.previewCheck, els.playBtn]) {
+        el.disabled = !enabled || state.rendering;
+      }
+      updateAvailability();
+    }
+
+    function updateAvailability() {
+      els.renderBtn.disabled = !(state.spec && state.ffmpegLoaded && !state.rendering);
+      els.renderBtn.textContent = state.rendering ? 'MERENDER…' : '▶\u00a0 RENDER';
+    }
+
+    function stopPlayback() {
+      state.playing = false;
+      els.playBtn.textContent = '▶';
+      if (state.playTimer) clearInterval(state.playTimer);
+      state.playTimer = null;
+    }
+
+    function drawSourceFrame(index) {
+      if (!state.spec || !state.sourceCanvas) return;
+      const win = els.frame.contentWindow;
+      if (!win || typeof win.__drawFrame !== 'function') throw new Error('Fungsi __drawFrame tidak tersedia.');
+
+      const bounded = Math.max(0, Math.min(state.spec.frames - 1, Math.round(index)));
+      win.__drawFrame(bounded);
+      state.currentFrame = bounded;
+
+      const canvas = els.previewCanvas;
+      const ctx = canvas.getContext('2d', { alpha: true });
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(state.sourceCanvas, 0, 0);
+      els.frameLabel.textContent = `Frame ${bounded + 1} / ${state.spec.frames}`;
+    }
+
+    function togglePlayback() {
+      if (!state.spec || state.rendering) return;
+      if (state.playing) {
+        stopPlayback();
+        return;
+      }
+      state.playing = true;
+      els.playBtn.textContent = '⏸';
+      const delay = Math.max(10, Math.round(1000 / state.spec.fps));
+      state.playTimer = setInterval(() => {
+        const next = (state.currentFrame + 1) % state.spec.frames;
+        try { drawSourceFrame(next); } catch (error) { stopPlayback(); showMessage(error.message, 'error'); }
+      }, delay);
+    }
+
+    function outputDimensions(scale) {
+      const width = Math.max(2, Math.floor((state.spec.width * scale) / 2) * 2);
+      const height = Math.max(2, Math.floor((state.spec.height * scale) / 2) * 2);
+      return { width, height };
+    }
+
+    function refreshResolutionOptions() {
+      // Tangga resolusi dibuat eksplisit untuk buyer: FHD 1080p, 2K 1440p,
+      // lalu resolusi asli sebagai batas maksimal. Untuk sumber 4K, tingkat
+      // teratas dilabeli "4K (Asli)". Tidak ada upscale di atas file sumber.
+      const tiers = [
+        { targetHeight: 1080, label: 'FHD 1080p' },
+        { targetHeight: 1440, label: '2K 1440p' }
+      ];
+      els.resolution.innerHTML = '';
+
+      for (const tier of tiers) {
+        if (state.spec.height <= tier.targetHeight + 1) continue;
+        const scale = tier.targetHeight / state.spec.height;
+        const dims = outputDimensions(scale);
+        const el = document.createElement('option');
+        el.value = String(scale);
+        el.textContent = `${tier.label} — ${dims.width}×${dims.height}`;
+        els.resolution.appendChild(el);
+      }
+
+      const native = document.createElement('option');
+      native.value = '1';
+      const is4K = state.spec.width >= 3840 && state.spec.height >= 2160;
+      native.textContent = `${is4K ? '4K (Asli)' : 'Resolusi asli file'} — ${state.spec.width}×${state.spec.height}`;
+      native.selected = true;
+      els.resolution.appendChild(native);
+      els.resolution.value = '1';
+    }
+
+    async function waitForSource() {
+      const started = Date.now();
+      let lastError = null;
+      while (Date.now() - started < 9000) {
+        try {
+          const win = els.frame.contentWindow;
+          const doc = els.frame.contentDocument;
+          if (win && doc) {
+            const canvas = doc.getElementById('cv') || doc.querySelector('canvas');
+            if (canvas && (win.__SPEC || typeof win.__drawFrame === 'function')) {
+              if (typeof win.__drawFrame !== 'function') {
+                throw new Error('Kontrak tidak lengkap: file ini tidak menyediakan window.__drawFrame(frameIndex) untuk menggambar satu frame secara deterministik.');
+              }
+              try { win.requestAnimationFrame = () => 0; } catch (_) { /* abaikan */ }
+
+              const raw = win.__SPEC || {};
+              const width = Number(raw.width || canvas.width);
+              const height = Number(raw.height || canvas.height);
+              const fps = Number(raw.fps || win.FPS || 30);
+              let frames = Number(raw.frames || raw.totalFrames || win.TOTAL_FRAMES || win.TOTAL);
+              let duration = Number(raw.duration || win.DURATION);
+              if (!Number.isFinite(frames) && Number.isFinite(duration) && Number.isFinite(fps)) frames = Math.round(duration * fps);
+              if (!Number.isFinite(duration) && Number.isFinite(frames) && Number.isFinite(fps)) duration = frames / fps;
+              if (!width || !height || !fps || !frames || !duration) {
+                throw new Error('Spesifikasi animasi tidak lengkap. __SPEC idealnya berisi width, height, fps, duration, dan frames/totalFrames.');
+              }
+
+              await sleep(80);
+              try { win.requestAnimationFrame = () => 0; } catch (_) { /* abaikan */ }
+              return {
+                canvas,
+                spec: {
+                  width,
+                  height,
+                  fps,
+                  frames: Math.round(frames),
+                  duration,
+                  alpha: raw.alpha !== false
+                }
+              };
+            }
+          }
+        } catch (error) {
+          lastError = error;
+          if (/Kontrak tidak lengkap|Spesifikasi animasi/.test(error.message)) throw error;
+        }
+        await sleep(120);
+      }
+      throw lastError || new Error('File HTML tidak menyediakan canvas atau kontrak __drawFrame + __SPEC. MirenzaLabs Web membutuhkan window.__drawFrame(frameIndex), window.__SPEC, dan canvas id "cv" atau canvas pertama di halaman.');
+    }
+
+    async function loadBlob(blob, fileName) {
+      if (!blob) return;
+      stopPlayback();
+      clearMessage();
+      setSettingsEnabled(false);
+      els.resultsCard.hidden = true;
+      els.sourceName.textContent = fileName;
+      els.specBox.textContent = 'Membaca spesifikasi dari file…';
+
+      try {
+        if (state.sourceObjectUrl) URL.revokeObjectURL(state.sourceObjectUrl);
+        state.sourceObjectUrl = URL.createObjectURL(blob);
+        state.fileName = fileName;
+        state.baseName = fileName.replace(/\.html?$/i, '') || 'mirenzalabs-output';
+
+        const loaded = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error('Iframe sumber terlalu lama dimuat.')), 10000);
+          els.frame.onload = () => { clearTimeout(timer); resolve(); };
+          els.frame.onerror = () => { clearTimeout(timer); reject(new Error('Iframe sumber gagal dimuat.')); };
+        });
+        els.frame.src = state.sourceObjectUrl;
+        await loaded;
+
+        const { canvas, spec } = await waitForSource();
+        state.sourceCanvas = canvas;
+        state.spec = spec;
+        state.currentFrame = 0;
+
+        els.previewCanvas.width = spec.width;
+        els.previewCanvas.height = spec.height;
+        els.emptyPreview.hidden = true;
+        els.resolutionBadge.hidden = false;
+        els.resolutionBadge.textContent = `${spec.width} × ${spec.height} • ${spec.alpha ? 'ALPHA' : 'CANVAS'}`;
+        els.specBox.innerHTML = `<strong>${spec.width}×${spec.height}</strong> • ${spec.fps} FPS • ${spec.duration} detik • ${spec.frames} frame<br>Kontrak __drawFrame dan __SPEC terbaca.`;
+
+        if ([24, 25, 30, 60].includes(spec.fps)) els.fps.value = String(spec.fps);
+        els.duration.value = spec.duration;
+        els.duration.max = spec.duration;
+        els.durationHelp.textContent = `Durasi asli ${spec.duration} detik. Nilai boleh diperpendek, tidak boleh lebih panjang.`;
+        refreshResolutionOptions();
+        drawSourceFrame(0);
+        setSettingsEnabled(true);
+        showMessage('File animasi siap. Atur output, lalu klik RENDER. Semua encode berjalan di browser ini.', 'info');
+      } catch (error) {
+        state.spec = null;
+        state.sourceCanvas = null;
+        els.specBox.textContent = 'File gagal dibaca. Periksa kontrak animasi di PANDUAN.md.';
+        showMessage(error.message, 'error');
+        setSettingsEnabled(false);
+      } finally {
+        updateAvailability();
+      }
+    }
+
+    async function loadExample(fileName) {
+      if (!fileName) return;
+      try {
+        showMessage(`Mengambil contoh ${fileName} dari paket lokal…`, 'info');
+        const response = await fetch(`./contoh/${encodeURIComponent(fileName)}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`Contoh tidak bisa diambil (${response.status}). Pastikan folder contoh ikut terunggah.`);
+        const blob = await response.blob();
+        await loadBlob(blob, fileName);
+      } catch (error) {
+        showMessage(`File contoh gagal dimuat: ${error.message}`, 'error');
+        els.exampleSelect.value = '';
+      }
+    }
+
+    function canvasToBlob(canvas) {
+      return new Promise((resolve, reject) => {
+        canvas.toBlob((blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('Browser gagal mengubah canvas menjadi PNG. Coba turunkan resolusi atau tutup tab lain untuk menghemat RAM.'));
+        }, 'image/png');
+      });
+    }
+
+    function renderSettings() {
+      const fps = Number(els.fps.value);
+      let duration = Number(els.duration.value);
+      if (!Number.isFinite(duration) || duration <= 0) throw new Error('Durasi output tidak valid.');
+      if (duration > state.spec.duration) {
+        duration = state.spec.duration;
+        els.duration.value = duration;
+      }
+      const totalFrames = Math.max(1, Math.round(duration * fps));
+      const scale = Number(els.resolution.value);
+      return {
+        fps,
+        duration,
+        totalFrames,
+        scale,
+        dimensions: outputDimensions(scale),
+        codec: els.codec.value,
+        preview: els.previewCheck.checked
+      };
+    }
+
+    function sourceFrameFor(outputIndex, totalFrames) {
+      if (totalFrames <= 1) return 0;
+      return Math.round(outputIndex * (state.spec.frames - 1) / (totalFrames - 1));
+    }
+
+    function frameName(index) {
+      return `f${String(index).padStart(3, '0')}.png`;
+    }
+
+    function setProgress(percent, text) {
+      els.progressBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
+      els.progressText.textContent = text;
+    }
+
+    function addResult(output) {
+      const row = document.createElement('div');
+      row.className = 'result-row';
+      const icon = document.createElement('div');
+      icon.className = 'result-icon';
+      icon.textContent = output.kind === 'preview' ? '📱' : '🎬';
+      const meta = document.createElement('div');
+      meta.className = 'result-meta';
+      const title = document.createElement('div');
+      title.className = 'result-name';
+      title.textContent = output.name;
+      const size = document.createElement('div');
+      size.className = 'result-size';
+      size.textContent = `${output.kind === 'preview' ? 'Preview MP4' : 'Video transparan'} • ${formatBytes(output.bytes)}`;
+      meta.append(title, size);
+      const link = document.createElement('a');
+      link.className = 'download';
+      link.textContent = 'Unduh';
+      link.href = output.url;
+      link.download = output.name;
+      row.append(icon, meta, link);
+      els.resultList.appendChild(row);
+    }
+
+    function clearOutputs() {
+      for (const output of state.outputs) {
+        if (output.url) URL.revokeObjectURL(output.url);
+      }
+      state.outputs = [];
+      els.resultList.innerHTML = '';
+    }
+
+    function publishOutput(data, downloadName, mime, kind) {
+      const blob = new Blob([data], { type: mime });
+      const output = {
+        name: downloadName,
+        mime,
+        kind,
+        bytes: data.byteLength,
+        data,
+        blob,
+        url: URL.createObjectURL(blob)
+      };
+      state.outputs.push(output);
+      addResult(output);
+      return output;
+    }
+
+    // Satu instance ffmpeg.wasm 0.11 hanya boleh menjalankan run() satu kali,
+    // jadi setiap encode memakai instance baru: load → tulis frame → run →
+    // baca hasil → matikan. Frame PNG disimpan di state.frameData (memori JS).
+    async function encodeOnce(args, label, outputName) {
+      const ffmpeg = window.FFmpeg.createFFmpeg({
+        log: false,
+        mainName: 'main',
+        corePath: assetUrl('./vendor/ffmpeg-core-st-0.11/ffmpeg-core.js')
+      });
+      const logStart = ffmpegLogs.length;
+      ffmpeg.setLogger(({ message }) => rememberLog(message));
+      ffmpeg.setProgress(({ ratio }) => {
+        if (progressHandler && Number.isFinite(ratio)) progressHandler(Math.max(0, Math.min(1, ratio)));
+      });
+      try {
+        await ffmpeg.load();
+        for (let i = 0; i < state.frameData.length; i++) {
+          ffmpeg.FS('writeFile', frameName(i), state.frameData[i]);
+        }
+        await ffmpeg.run(...args);
+        const data = new Uint8Array(ffmpeg.FS('readFile', outputName));
+        try { ffmpeg.exit(); } catch (_) { /* abaikan */ }
+        return data;
+      } catch (error) {
+        try { ffmpeg.exit(); } catch (_) { /* abaikan */ }
+        const tail = ffmpegLogs.slice(logStart).slice(-12).join('\n').trim();
+        throw new Error(`${label} gagal di ffmpeg.wasm: ${error.message || error}${tail ? `\n\nLog terakhir:\n${tail}` : ''}`);
+      }
+    }
+
+    async function render() {
+      if (!state.spec || state.rendering) return;
+      if (!state.ffmpegLoaded) {
+        showMessage('ffmpeg.wasm belum siap. Tunggu indikator ffmpeg menjadi Siap, atau muat ulang halaman.', 'error');
+        return;
+      }
+
+      let settings;
+      try { settings = renderSettings(); } catch (error) { showMessage(error.message, 'error'); return; }
+
+      stopPlayback();
+      clearMessage();
+      clearOutputs();
+      state.frameData = [];
+      state.rendering = true;
+      state.encodePhase = false;
+      state.cancelRequested = false;
+      state.lastSettings = settings;
+      state.lastRenderMs = null;
+      state.lastEncodeMs = null;
+      els.cancelBtn.hidden = false;
+      els.cancelBtn.disabled = false;
+      els.progressWrap.hidden = false;
+      els.resultsCard.hidden = true;
+      setSettingsEnabled(false);
+      updateAvailability();
+      setProgress(0, `Menyiapkan ${settings.totalFrames} frame di memori browser…`);
+
+      const renderStarted = performance.now();
+      try {
+        const win = els.frame.contentWindow;
+        try { win.requestAnimationFrame = () => 0; } catch (_) { /* abaikan */ }
+
+        for (let i = 0; i < settings.totalFrames; i++) {
+          if (state.cancelRequested) throw new Error('__CANCELLED__');
+          const sourceFrame = sourceFrameFor(i, settings.totalFrames);
+          win.__drawFrame(sourceFrame);
+          state.currentFrame = sourceFrame;
+          const blob = await canvasToBlob(state.sourceCanvas);
+          if (state.cancelRequested) throw new Error('__CANCELLED__');
+          const png = new Uint8Array(await blob.arrayBuffer());
+          state.frameData[i] = png;
+          state.lastFrameCount = i + 1;
+
+          const percent = ((i + 1) / settings.totalFrames) * 68;
+          setProgress(percent, `Mengambil frame ${i + 1} / ${settings.totalFrames} — frame sumber ${sourceFrame + 1}`);
+          await sleep(0);
+        }
+
+        state.encodePhase = true;
+        els.cancelBtn.hidden = true;
+        const encodeStarted = performance.now();
+        const dims = settings.dimensions;
+        const needsScale = settings.scale !== 1 || dims.width !== state.spec.width || dims.height !== state.spec.height;
+        const movArgs = ['-hide_banner', '-framerate', String(settings.fps), '-i', 'f%03d.png'];
+        if (needsScale) movArgs.push('-vf', `scale=${dims.width}:${dims.height}:flags=lanczos`);
+        if (settings.codec === 'qtrle') {
+          movArgs.push('-c:v', 'qtrle', '-pix_fmt', 'argb');
+        } else {
+          movArgs.push('-c:v', 'prores_ks', '-profile:v', '4444', '-pix_fmt', 'yuva444p12le');
+        }
+        movArgs.push('-an', 'output.mov');
+
+        progressHandler = (ratio) => {
+          setProgress(70 + ratio * 18, `Meng-encode MOV transparan di browser… ${(ratio * 100).toFixed(0)}%`);
+        };
+        setProgress(72, `Meng-encode ${settings.codec === 'qtrle' ? 'QuickTime Animation' : 'ProRes 4444'} di browser…`);
+        const movData = await encodeOnce(movArgs, 'Encode MOV transparan', 'output.mov');
+        progressHandler = null;
+        publishOutput(movData, `${state.baseName}.mov`, 'video/quicktime', 'mov');
+        setProgress(88, 'MOV transparan selesai. Menyiapkan MP4 preview…');
+
+        if (settings.preview) {
+          const previewWidth = 1280;
+          const previewHeight = Math.max(2, Math.floor((previewWidth * state.spec.height / state.spec.width) / 2) * 2);
+          const previewEncoder = state.encoders && state.encoders.libx264 ? 'libx264' : 'mpeg4';
+          const previewArgs = [
+            '-hide_banner',
+            '-framerate', String(settings.fps),
+            '-i', 'f%03d.png',
+            '-f', 'lavfi',
+            '-i', `color=c=black:s=${state.spec.width}x${state.spec.height}:r=${settings.fps}:d=${settings.duration}`,
+            '-filter_complex', `[0:v]scale=${previewWidth}:${previewHeight}:flags=lanczos,format=rgba[fg];[1:v]scale=${previewWidth}:${previewHeight}:flags=lanczos[bg];[bg][fg]overlay=0:0:shortest=1,format=yuv420p[v]`,
+            '-map', '[v]',
+            '-frames:v', String(settings.totalFrames),
+            '-c:v', previewEncoder
+          ];
+          if (previewEncoder === 'libx264') previewArgs.push('-preset', 'medium', '-crf', '20');
+          else previewArgs.push('-q:v', '3');
+          previewArgs.push('-an', '-movflags', '+faststart', 'preview.mp4');
+
+          progressHandler = (ratio) => {
+            setProgress(89 + ratio * 10, `Meng-encode MP4 preview di browser… ${(ratio * 100).toFixed(0)}%`);
+          };
+          const previewData = await encodeOnce(previewArgs, 'Encode MP4 preview', 'preview.mp4');
+          progressHandler = null;
+          publishOutput(previewData, `${state.baseName}-preview.mp4`, 'video/mp4', 'preview');
+        }
+
+        state.lastEncodeMs = performance.now() - encodeStarted;
+        state.lastRenderMs = performance.now() - renderStarted;
+        drawSourceFrame(0);
+        setProgress(100, `Selesai dalam ${(state.lastRenderMs / 1000).toFixed(1)} detik — encode MOV/preview ${(state.lastEncodeMs / 1000).toFixed(1)} detik.`);
+        els.resultsCard.hidden = false;
+        showMessage('Render selesai. MOV transparan adalah file produksi; gunakan MP4 preview untuk menonton di HP.', 'info');
+      } catch (error) {
+        progressHandler = null;
+        if (error.message === '__CANCELLED__') {
+          setProgress(0, 'Pengambilan frame dibatalkan. Tidak ada encode yang dijalankan.');
+          showMessage('Render dibatalkan saat pengambilan frame.', 'error');
+        } else {
+          setProgress(0, 'Render gagal.');
+          showMessage(error.message, 'error');
+        }
+      } finally {
+        state.rendering = false;
+        state.encodePhase = false;
+        els.cancelBtn.hidden = true;
+        setSettingsEnabled(Boolean(state.spec));
+        updateAvailability();
+      }
+    }
+
+    els.fileInput.addEventListener('change', () => {
+      els.exampleSelect.value = '';
+      loadBlob(els.fileInput.files[0], els.fileInput.files[0] ? els.fileInput.files[0].name : '');
+    });
+    els.exampleSelect.addEventListener('change', () => loadExample(els.exampleSelect.value));
+    els.playBtn.addEventListener('click', togglePlayback);
+    els.renderBtn.addEventListener('click', render);
+    els.cancelBtn.addEventListener('click', () => {
+      if (!state.encodePhase) {
+        state.cancelRequested = true;
+        els.progressText.textContent = 'Membatalkan setelah frame saat ini selesai…';
+      }
+    });
+
+    for (const button of document.querySelectorAll('.bg-btn')) {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('.bg-btn').forEach((item) => item.classList.remove('active'));
+        button.classList.add('active');
+        els.stage.dataset.bg = button.dataset.bg;
+      });
+    }
+
+    for (const eventName of ['dragenter', 'dragover']) {
+      els.dropZone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        els.dropZone.classList.add('dragging');
+      });
+    }
+    for (const eventName of ['dragleave', 'drop']) {
+      els.dropZone.addEventListener(eventName, (event) => {
+        event.preventDefault();
+        els.dropZone.classList.remove('dragging');
+      });
+    }
+    els.dropZone.addEventListener('drop', (event) => {
+      const file = event.dataTransfer.files && event.dataTransfer.files[0];
+      if (file) {
+        els.exampleSelect.value = '';
+        loadBlob(file, file.name);
+      }
+    });
+
+    // Hook kecil untuk pengujian otomatis end-to-end. Tidak mengubah UI dan
+    // tidak mengunggah apa pun; hanya membaca output yang sudah dibuat lokal.
+    window.__MIRENZA_TEST__ = {
+      state,
+      ready: () => Boolean(state.ffmpegLoaded && state.spec),
+      ffmpegReady: () => Boolean(state.ffmpegLoaded),
+      encoders: () => state.encoders,
+      outputs: () => state.outputs.map(({ name, kind, mime, bytes }) => ({ name, kind, mime, bytes })),
+      readOutputChunk: (name, offset, length) => {
+        const output = state.outputs.find((item) => item.name === name);
+        if (!output) throw new Error(`Output tidak ditemukan: ${name}`);
+        return Array.from(output.data.subarray(offset, offset + length));
+      }
+    };
+
+    initFfmpeg();
+  </script>
+</body>
+</html>
